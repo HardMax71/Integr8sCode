@@ -19,7 +19,7 @@ x-backend-secrets: &backend-secrets
 services:
   mongo:
     logging: *logging
-    image: mongo:9.0.4
+    image: mongo:9.0.8
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.4"]
     ports:
       - "127.0.0.1:27017:27017"
@@ -48,7 +48,7 @@ services:
   # Dumps MongoDB when it starts and every 24 hours after, and keeps 14 days of dumps
   mongo-backup:
     logging: *logging
-    image: mongo:9.0.4
+    image: mongo:9.0.8
     container_name: mongo-backup
     depends_on:
       mongo:
@@ -385,7 +385,7 @@ services:
   opensearch:
     logging: *logging
     container_name: opensearch
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.10.0
     entrypoint: ["bash", "/etc/opensearch-setup/start.sh"]
     environment:
       - discovery.type=single-node
@@ -482,7 +482,7 @@ services:
   # Read-only Docker API for the collector's docker_stats receiver; container inspect shows each container's env, so only the collector shares its network
   docker-socket-proxy:
     logging: *logging
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    image: tecnativa/docker-socket-proxy:3.4
     container_name: docker-socket-proxy
     mem_limit: 32m
     environment:

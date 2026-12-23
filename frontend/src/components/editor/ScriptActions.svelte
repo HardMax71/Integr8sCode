@@ -14,6 +14,7 @@
     import {
         draft,
         draftVersion,
+        beginUpload,
         pendingSaves,
         replaceDraft,
         executionContext,
@@ -27,7 +28,6 @@
     const runtimes = $derived(limits.data?.supported_runtimes ?? {});
     const runtime = $derived(pickRuntime(draft.current, runtimes));
     const extensions = $derived(Object.values(runtimes).map((info) => `.${info.file_ext}`));
-    let latestUpload = 0;
     let fileInput: HTMLInputElement;
 
     const refreshScripts = () => queryClient.invalidateQueries({ queryKey: listSavedScriptsApiV1ScriptsGetQueryKey() });
@@ -94,8 +94,7 @@
         event.currentTarget.value = '';
         if (!file) return;
 
-        const version = draftVersion();
-        const uploadId = ++latestUpload;
+        const isCurrentUpload = beginUpload();
         const ext = file.name.split('.').pop()?.toLowerCase();
         const lang = Object.keys(runtimes).find((l) => runtimes[l]?.file_ext === ext);
         if (!lang) {
@@ -103,7 +102,7 @@
             return;
         }
         const text = await file.text().catch(() => null);
-        if (version !== draftVersion() || uploadId !== latestUpload) return;
+        if (!isCurrentUpload()) return;
         if (text === null) {
             toast.error('Failed to read the selected file.');
             return;

@@ -27,6 +27,15 @@ export function draftVersion(): number {
     return version;
 }
 
+// ScriptActions is remounted whenever the options panel reopens. Keep upload
+// ordering next to the shared draft so a previous panel cannot win the race.
+let uploadSequence = 0;
+export function beginUpload(): () => boolean {
+    const document = version;
+    const selection = ++uploadSequence;
+    return () => version === document && selection === uploadSequence;
+}
+
 export function replaceDraft(next: Draft): void {
     version++;
     draft.current = next;

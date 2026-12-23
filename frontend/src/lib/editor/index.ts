@@ -9,6 +9,7 @@ export {
 export {
     draft,
     draftVersion,
+    beginUpload,
     pendingSaves,
     replaceDraft,
     newScript,

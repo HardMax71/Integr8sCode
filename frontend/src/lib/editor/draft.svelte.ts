@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { PersistedState } from 'runed';
 import * as z from 'zod/mini';
 import { zExecutionRequest, type SavedScriptResponse } from '#lib/api/index.ts';
@@ -19,10 +20,22 @@ export const draft = new PersistedState<Draft>(
     { syncTabs: false },
 );
 
+// Identify the open document across async saves and reads. Editing in place keeps its identity.
+export const pendingSaves = new SvelteSet<number>();
+let version = $state(0);
+export function draftVersion(): number {
+    return version;
+}
+
+export function replaceDraft(next: Draft): void {
+    version++;
+    draft.current = next;
+}
+
 export function openScript({ script_id, name, script, lang, lang_version }: SavedScriptResponse): void {
-    draft.current = { script_id, name, script, lang, lang_version };
+    replaceDraft({ script_id, name, script, lang, lang_version });
 }
 
 export function newScript(): void {
-    draft.current = { ...draft.current, script_id: null, name: '', script: '' };
+    replaceDraft({ ...draft.current, script_id: null, name: '', script: '' });
 }

@@ -21,7 +21,10 @@
         ...deleteSavedScriptApiV1ScriptsScriptIdDeleteMutation(),
         onSuccess: (_data, { path }) => {
             toast.success('Script deleted successfully.');
-            if (draft.current.script_id === path.script_id) newScript();
+            if (draft.current.script_id === path.script_id) {
+                newScript();
+                execution.reset();
+            }
             return queryClient.invalidateQueries({ queryKey: listSavedScriptsApiV1ScriptsGetQueryKey() });
         },
     }));

@@ -34,6 +34,69 @@ function mockSseEvents(...events: SseExecutionEventSchema[]) {
 }
 
 describe('createExecutionState', () => {
+    it('does not follow a pending start after switching scripts', async () => {
+        const start = Promise.withResolvers<void>();
+        mockApi(createExecutionApiV1ExecutePost).mock.mockImplementation(async () => {
+            await start.promise;
+            return { data: { execution_id: 'old', status: 'queued' } };
+        });
+        mockSseEvents(event({ event_type: 'result_stored', result: fakeExecutionResult() }));
+        const s = createState();
+        const run = s.execute('x', 'python', '3.12');
+        await vi.waitFor(() => expect(s.phase).toBe('starting'));
+        s.reset();
+        start.resolve();
+        await run;
+        expect(mockSseFn).not.toHaveBeenCalled();
+        expect(s.result).toBeNull();
+    });
+
+    it('ignores a buffered terminal event after resetting the open draft', async () => {
+        mockStarted();
+        const pending = Promise.withResolvers<void>();
+        async function* buffered() {
+            await pending.promise;
+            yield event({ event_type: 'result_stored', result: fakeExecutionResult() });
+        }
+        mockSseFn.mockResolvedValue({ stream: buffered() });
+        const s = createState();
+        const run = s.execute('x', 'python', '3.12');
+        await vi.waitFor(() => expect(mockSseFn).toHaveBeenCalledOnce());
+        s.reset();
+        pending.resolve();
+        await run;
+        expect(s.result).toBeNull();
+        expect(s.error).toBeNull();
+    });
+
+    it('releases the execution subscription when the editor unmounts', async () => {
+        mockStarted();
+        const pending = Promise.withResolvers<void>();
+        async function* stream() {
+            await pending.promise;
+            yield event({ event_type: 'status', status: 'running' });
+        }
+        mockSseFn.mockResolvedValue({ stream: stream() });
+        const { value, unmount } = createInQueryContext(createExecutionState);
+        const run = value.execute('x', 'python', '3.12');
+        await vi.waitFor(() => expect(mockSseFn).toHaveBeenCalledOnce());
+        const signal = mockSseFn.mock.calls[0]![0]!.signal!;
+        unmount();
+        pending.resolve();
+        await run;
+        expect(signal.aborted).toBe(true);
+    });
+
+    it('skips JSON null before a valid terminal event', async () => {
+        mockStarted();
+        const result = fakeExecutionResult();
+        mockSseEvents(null as unknown as SseExecutionEventSchema, event({ event_type: 'result_stored', result }));
+        const s = createState();
+        await s.execute('x', 'python', '3.12');
+        expect(s.result).toEqual(result);
+        expect(s.phase).toBe('idle');
+    });
+
     describe('initial state', () => {
         it.each([
             ['phase', 'idle'],

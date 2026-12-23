@@ -90,6 +90,63 @@ describe('Editor', () => {
         mockApi(deleteSavedScriptApiV1ScriptsScriptIdDelete).ok();
     });
 
+    it('does not attach a late create response to a new script', async () => {
+        const save = Promise.withResolvers<void>();
+        mockApi(createSavedScriptApiV1ScriptsPost).mock.mockImplementation(async () => {
+            await save.promise;
+            return { data: { ...fakeSavedScriptResponse(), script_id: 'previous' } };
+        });
+        draft.current.name = 'First';
+        await openSavedScripts();
+        await user.click(screen.getByTitle('Save current script'));
+        await waitFor(() => expect(createSavedScriptApiV1ScriptsPost).toHaveBeenCalledOnce());
+        await user.click(screen.getByTitle('Start a new script'));
+        save.resolve();
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Script saved successfully.'));
+        expect(draft.current.script_id).toBeNull();
+    });
+
+    it('submits only one create while a save is pending', async () => {
+        const save = Promise.withResolvers<void>();
+        mockApi(createSavedScriptApiV1ScriptsPost).mock.mockImplementation(async () => {
+            await save.promise;
+            return { data: { ...fakeSavedScriptResponse(), script_id: 'first' } };
+        });
+        draft.current.name = 'First';
+        await openSavedScripts();
+        await user.dblClick(screen.getByTitle('Save current script'));
+        save.resolve();
+        await waitFor(() => expect(draft.current.script_id).toBe('first'));
+        expect(createSavedScriptApiV1ScriptsPost).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the most recently selected upload when reads finish out of order', async () => {
+        const input = await openFileInput();
+        const file = new File(['first'], 'first.py');
+        const read = Promise.withResolvers<string>();
+        vi.spyOn(file, 'text').mockReturnValue(read.promise);
+        await user.upload(input, file);
+        await user.upload(input, new File(['second'], 'second.py'));
+        await waitFor(() => expect(draft.current.script).toBe('second'));
+        read.resolve('first');
+        await read.promise;
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        expect(draft.current.script).toBe('second');
+    });
+
+    it('clears output when the open script is deleted', async () => {
+        mocks.mockConfirm.mockReturnValue(true);
+        draft.current.script_id = 's1';
+        mockApi(listSavedScriptsApiV1ScriptsGet).ok({
+            scripts: [{ ...fakeSavedScriptResponse(), script_id: 's1', name: 'Active' }],
+        });
+        await openSavedScripts();
+        await user.click(screen.getByRole('button', { name: 'Show Saved Scripts' }));
+        await user.click(await screen.findByTitle('Delete Active'));
+        await waitFor(() => expect(draft.current.script_id).toBeNull());
+        expect(mocks.mockExecutionState.reset).toHaveBeenCalledOnce();
+    });
+
     describe('Mount', () => {
         it('loads the limits, the examples and the user settings, and the saved scripts once the options open', async () => {
             renderWithQueryClient(Editor);

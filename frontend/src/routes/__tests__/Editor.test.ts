@@ -147,6 +147,41 @@ describe('Editor', () => {
         expect(mocks.mockExecutionState.reset).toHaveBeenCalledOnce();
     });
 
+    it('keeps the latest upload when script options have been reopened', async () => {
+        const input = await openFileInput();
+        const first = new File(['first'], 'first.py');
+        const firstRead = Promise.withResolvers<string>();
+        vi.spyOn(first, 'text').mockReturnValue(firstRead.promise);
+        await user.upload(input, first);
+        const toggle = screen.getByRole('button', { name: 'Toggle Script Options' });
+        await user.click(toggle);
+        await waitFor(() => expect(input.isConnected).toBe(false));
+        await user.click(toggle);
+        const second = new File(['second'], 'second.py');
+        const secondRead = Promise.withResolvers<string>();
+        vi.spyOn(second, 'text').mockReturnValue(secondRead.promise);
+        await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, second);
+        firstRead.resolve('first');
+        await firstRead.promise;
+        secondRead.resolve('second');
+        await waitFor(() => expect(draft.current.name).toBe('second.py'));
+        expect(draft.current.script).toBe('second');
+    });
+
+    it('keeps a pending upload from replacing a newly opened draft', async () => {
+        const input = await openFileInput();
+        const file = new File(['first'], 'first.py');
+        const read = Promise.withResolvers<string>();
+        vi.spyOn(file, 'text').mockReturnValue(read.promise);
+        await user.upload(input, file);
+        await user.click(screen.getByTitle('Start a new script'));
+        read.resolve('first');
+        await read.promise;
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        expect(draft.current.script).toBe('');
+        expect(draft.current.name).toBe('');
+    });
+
     describe('Mount', () => {
         it('loads the limits, the examples and the user settings, and the saved scripts once the options open', async () => {
             renderWithQueryClient(Editor);

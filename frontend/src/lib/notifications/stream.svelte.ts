@@ -29,10 +29,15 @@ class NotificationStream {
         });
 
         for await (const data of stream) {
+            if (signal.aborted) return;
             onNotification(data);
 
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-                new Notification(data.subject, { body: data.body, icon: '/favicon.png' });
+                try {
+                    new Notification(data.subject, { body: data.body, icon: '/favicon.png' });
+                } catch (error) {
+                    log.warning('Could not show a desktop notification: {error}', { error });
+                }
             }
         }
     }

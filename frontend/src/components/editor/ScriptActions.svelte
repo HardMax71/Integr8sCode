@@ -11,7 +11,16 @@
         zExecutionRequest,
     } from '#lib/api/index.ts';
     import { firstIssue } from '#lib/validation.ts';
-    import { draft, executionContext, newScript, pickRuntime } from '#lib/editor/index.ts';
+    import {
+        draft,
+        draftVersion,
+        beginUpload,
+        pendingSaves,
+        replaceDraft,
+        executionContext,
+        newScript,
+        pickRuntime,
+    } from '#lib/editor/index.ts';
 
     const queryClient = useQueryClient();
     const execution = executionContext.get();
@@ -25,8 +34,7 @@
 
     const create = createMutation(() => ({
         ...createSavedScriptApiV1ScriptsPostMutation(),
-        onSuccess: (saved) => {
-            draft.current.script_id = saved.script_id;
+        onSuccess: () => {
             toast.success('Script saved successfully.');
             return refreshScripts();
         },
@@ -46,26 +54,39 @@
         toast.info('New script started.');
     }
 
-    function save(): void {
+    async function save(): Promise<void> {
+        if (pendingSaves.has(draftVersion())) return;
+        const version = draftVersion();
         const { script_id, ...script } = draft.current;
         const body = { ...script, ...runtime };
         if (!body.name.trim()) {
             toast.warning('Please provide a name for your script.');
             return;
         }
-        if (!script_id) {
-            create.mutate({ body });
-            return;
+        // Acquire synchronously, before TanStack's pending state reaches the button.
+        pendingSaves.add(version);
+        try {
+            if (script_id) {
+                try {
+                    await update.mutateAsync({ path: { script_id }, body });
+                    return;
+                } catch (error) {
+                    // Recreate a script deleted elsewhere only if it is still open.
+                    if (
+                        !error ||
+                        typeof error !== 'object' ||
+                        !('status' in error) ||
+                        error.status !== 404 ||
+                        version !== draftVersion()
+                    )
+                        return;
+                }
+            }
+            const saved = await create.mutateAsync({ body }).catch(() => null);
+            if (saved && version === draftVersion()) draft.current.script_id = saved.script_id;
+        } finally {
+            pendingSaves.delete(version);
         }
-        update.mutate(
-            { path: { script_id }, body },
-            {
-                // Deleted elsewhere, so save it as a new script
-                onError: (err) => {
-                    if (err.status === 404) create.mutate({ body });
-                },
-            },
-        );
     }
 
     async function upload(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
@@ -73,6 +94,7 @@
         event.currentTarget.value = '';
         if (!file) return;
 
+        const isCurrentUpload = beginUpload();
         const ext = file.name.split('.').pop()?.toLowerCase();
         const lang = Object.keys(runtimes).find((l) => runtimes[l]?.file_ext === ext);
         if (!lang) {
@@ -80,6 +102,7 @@
             return;
         }
         const text = await file.text().catch(() => null);
+        if (!isCurrentUpload()) return;
         if (text === null) {
             toast.error('Failed to read the selected file.');
             return;
@@ -89,13 +112,13 @@
             toast.error(firstIssue(parsed.error));
             return;
         }
-        draft.current = {
+        replaceDraft({
             script_id: null,
             name: file.name,
             script: parsed.data.script,
             lang,
             lang_version: runtimes[lang]?.versions[0] ?? '',
-        };
+        });
         execution.reset();
         toast.info(`Loaded ${lang} script from ${file.name}`);
     }
@@ -132,7 +155,13 @@
         >
             <Upload class="size-4" /><span>Upload</span>
         </button>
-        <button type="button" class="btn btn-primary btn-sm gap-1" onclick={save} title="Save current script">
+        <button
+            type="button"
+            class="btn btn-primary btn-sm gap-1"
+            disabled={pendingSaves.has(draftVersion())}
+            onclick={save}
+            title="Save current script"
+        >
             <Save class="size-4" /><span>Save</span>
         </button>
         <button

@@ -1,3 +1,4 @@
+import { onDestroy } from 'svelte';
 import { createMutation } from '@tanstack/svelte-query';
 import { Context } from 'runed';
 import { getLogger } from '@logtape/logtape';
@@ -33,6 +34,11 @@ function isActivePhase(s: ExecutionStatus): s is ActiveStatus {
     return ACTIVE_STATUSES.has(s);
 }
 
+// The generated SSE reader yields decoded JSON (including null) without checking its shape.
+function hasEventType(value: unknown): boolean {
+    return typeof value === 'object' && value !== null && 'event_type' in value;
+}
+
 class ExecutionState {
     #phase = $state<Exclude<ExecutionPhase, 'starting'>>('idle');
     result = $state<ExecutionResult | null>(null);
@@ -54,7 +60,7 @@ class ExecutionState {
     }
 
     reset() {
-        this.#phase = 'idle';
+        this.abort();
         this.result = null;
         this.#streamError = null;
         this.#start.reset();
@@ -67,26 +73,33 @@ class ExecutionState {
     }
 
     async execute(script: string, lang: string, langVersion: string): Promise<void> {
-        this.abort();
         this.reset();
+        const controller = new AbortController();
+        this.#controller = controller;
 
         // A failed start shows through this.error, and the query client has already toasted it
         const started = await this.#start
             .mutateAsync({ body: { script, lang, lang_version: langVersion } })
             .catch(() => null);
-        if (started) await this.#follow(started);
+        if (controller.signal.aborted) return;
+        try {
+            if (started) await this.#follow(started, controller.signal);
+        } finally {
+            if (this.#controller === controller) {
+                this.#controller = null;
+                this.#phase = 'idle';
+            }
+        }
     }
 
-    async #follow(data: ExecutionResponse): Promise<void> {
-        const controller = new AbortController();
-        this.#controller = controller;
+    async #follow(data: ExecutionResponse, signal: AbortSignal): Promise<void> {
         this.#phase = isActivePhase(data.status) ? data.status : ExecutionStatus.QUEUED;
 
         const { stream } = await executionEventsApiV1EventsExecutionsExecutionIdGet({
             path: { execution_id: data.execution_id },
-            signal: controller.signal,
+            signal,
             onSseError: (error) => {
-                if (!controller.signal.aborted)
+                if (!signal.aborted)
                     log.warning('Event stream for execution {executionId} lost its connection: {error}', {
                         executionId: data.execution_id,
                         error,
@@ -97,6 +110,8 @@ class ExecutionState {
 
         let terminalReceived = false;
         for await (const ev of stream) {
+            if (signal.aborted) return;
+            if (!hasEventType(ev)) continue;
             if (ev.status && isActivePhase(ev.status)) {
                 this.#phase = ev.status;
             }
@@ -116,19 +131,21 @@ class ExecutionState {
             }
         }
 
-        if (!terminalReceived && !controller.signal.aborted) {
+        if (!terminalReceived && !signal.aborted) {
             log.warning('Event stream for execution {executionId} ended before its result', {
                 executionId: data.execution_id,
             });
             this.#streamError = 'Connection to server lost.';
         }
-        this.#controller = null;
-        this.#phase = 'idle';
     }
 }
 
 export function createExecutionState() {
-    return new ExecutionState();
+    const execution = new ExecutionState();
+    onDestroy(() => {
+        execution.abort();
+    });
+    return execution;
 }
 
 /** The page's execution, for the components that replace the script to clear its output */

@@ -6,4 +6,13 @@ export {
     type ExecutionState,
     type ExecutionPhase,
 } from '#lib/editor/execution.svelte.ts';
-export { draft, newScript, openScript, type Draft } from '#lib/editor/draft.svelte.ts';
+export {
+    draft,
+    draftVersion,
+    beginUpload,
+    pendingSaves,
+    replaceDraft,
+    newScript,
+    openScript,
+    type Draft,
+} from '#lib/editor/draft.svelte.ts';

@@ -37,6 +37,35 @@ describe('NotificationStream', () => {
         notificationStream.disconnect();
     });
 
+    it('drops queued notifications when disconnecting before delivery', async () => {
+        const delivered = Promise.withResolvers<void>();
+        async function* buffered() {
+            try {
+                yield payload();
+            } finally {
+                delivered.resolve();
+            }
+        }
+        mockSseFn.mockResolvedValue({ stream: buffered() });
+        notificationStream.connect(callback);
+        notificationStream.disconnect();
+        await delivered.promise;
+        expect(callback).not.toHaveBeenCalled();
+    });
+
+    it('keeps in-app notifications running when desktop notifications throw', async () => {
+        class Unavailable {
+            static permission = 'granted';
+            constructor() {
+                throw new TypeError('Desktop notification constructor unavailable');
+            }
+        }
+        vi.stubGlobal('Notification', Unavailable);
+        mockStreamEvents(mockSseFn, payload(), { ...payload(), notification_id: 'n-2' });
+        notificationStream.connect(callback);
+        await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(2));
+    });
+
     it('calls callback with each notification from the stream', async () => {
         mockStreamEvents(mockSseFn, payload());
         notificationStream.connect(callback);

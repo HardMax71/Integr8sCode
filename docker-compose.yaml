@@ -19,7 +19,7 @@ x-backend-secrets: &backend-secrets
 services:
   mongo:
     logging: *logging
-    image: mongo:9.0.8
+    image: mongo:9.0.9
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.4"]
     ports:
       - "127.0.0.1:27017:27017"
@@ -48,7 +48,7 @@ services:
   # Dumps MongoDB when it starts and every 24 hours after, and keeps 14 days of dumps
   mongo-backup:
     logging: *logging
-    image: mongo:9.0.8
+    image: mongo:9.0.9
     container_name: mongo-backup
     depends_on:
       mongo:
@@ -77,7 +77,7 @@ services:
 
   redis:
     logging: *logging
-    image: redis:8.12.0-alpine
+    image: redis:8.12.2-alpine
     container_name: redis
     ports:
       - "127.0.0.1:6379:6379"
@@ -175,7 +175,7 @@ services:
   grafana:
     logging: *logging
     container_name: grafana
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     user: "472"
     # Alert rules load after dashboards create the integr8scode folder; loaded first, they'd make one with a random UID
     entrypoint:
@@ -416,7 +416,7 @@ services:
   # Victoria Metrics - Time series database
   victoria-metrics:
     logging: *logging
-    image: victoriametrics/victoria-metrics:v1.157.0
+    image: victoriametrics/victoria-metrics:v1.158.0
     container_name: victoria-metrics
     mem_limit: 256m
     ports:
@@ -447,7 +447,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    image: otel/opentelemetry-collector-contrib:0.166.0-386
+    image: otel/opentelemetry-collector-contrib:0.167.0-386
     container_name: otel-collector
     mem_limit: 192m
     command: ["--config=/etc/otel-collector-config.yaml"]
@@ -495,7 +495,7 @@ services:
 
   host-metrics:
     logging: *logging
-    image: otel/opentelemetry-collector-contrib:0.166.0-386
+    image: otel/opentelemetry-collector-contrib:0.167.0-386
     container_name: host-metrics
     # In the host's network namespace the network scraper reads the host's interfaces, and 127.0.0.1:4317 reaches otel-collector
     network_mode: host
